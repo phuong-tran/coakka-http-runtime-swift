@@ -1,5 +1,15 @@
 # CoAkka HTTP Runtime for Swift changelog
 
+## 2.3.2
+
+Second Swift connector revision on Core generation **2.3**, using native SDK
+**2.3.0** and C ABI **10**. Swift **6.0** remains the minimum.
+
+- Standardize the README with the CoAkka connector format, covering
+  installation, versioning, listener profiles, deployment, benchmarks,
+  support and sponsorship.
+- The Swift API, package manifest and bundled native libraries match 2.3.1.
+
 ## 2.3.1
 
 - Add the `CoAkkaHttp` SwiftPM product for Swift 6.0 or later.
