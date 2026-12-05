@@ -41,7 +41,7 @@ product can run on its own. [Ecosystem overview](https://github.com/phuong-tran/
 
 ## Install and quickstart
 
-### Install 2.3.1
+### Install 2.3.2
 
 Use [Swift 6.0 or a compatible newer toolchain](https://www.swift.org/install/).
 The package can be consumed with Swift Package Manager (SwiftPM) on the
@@ -54,9 +54,9 @@ a native application, including the Windows C/C++ build tools when applicable.
 | Linux | x86-64 and ARM64 | glibc 2.28 or newer |
 | Windows | x64 and ARM64 | Use a toolchain for the application architecture |
 
-Use the exact `2.3.1` package version. The
-[v2.3.1 GitHub Release](https://github.com/phuong-tran/coakka-http-runtime-swift/releases/tag/v2.3.1)
-provides release notes, a complete package archive and `SHA256SUMS`.
+Use the exact `2.3.2` package version. The
+[GitHub Releases page](https://github.com/phuong-tran/coakka-http-runtime-swift/releases)
+provides release notes, package archives and `SHA256SUMS`.
 SwiftPM resolves the versioned Git tag; it does not need a separate Core
 SDK download. The package includes the native libraries for all 5 targets.
 WSL2 uses the Linux files for the application architecture.
@@ -77,7 +77,7 @@ let package = Package(
     dependencies: [
         .package(
             url: "https://github.com/phuong-tran/coakka-http-runtime-swift.git",
-            exact: "2.3.1"
+            exact: "2.3.2"
         ),
     ],
     targets: [
@@ -197,18 +197,18 @@ instructions when building inside WSL2.
 
 ### Read the version
 
-In `2.3.1`, `2.3` is the Core generation and the final `1` is this
-connector's revision on that generation. The revision starts at `1` for
-each connector. A connector-only update can advance to `2.3.2` while using
-the same native SDK and checksums. This release uses Core SDK `2.3.0`
+In `2.3.2`, `2.3` is the Core generation and the final `2` is the
+second Swift connector revision on that generation. This revision updates
+the package documentation. It uses the same Core SDK `2.3.0` as 2.3.1
 with C ABI 10. [Version and SDK compatibility](https://github.com/phuong-tran/coakka-publish/blob/main/coakka-http-runtime/docs/versions.md)
 
-Use Swift 6.0 or a compatible later toolchain. See the [install table](#install-231) for the five supported native targets.
+Use Swift 6.0 or a compatible later toolchain. See the [install table](#install-232) for the five supported native targets.
 
 ## Upgrade or migrate
 
-Update the exact SwiftPM version and resolve dependencies. Keep the `CoAkkaHttp` product in the target dependency list. Rebuild the application and run the protocol smoke with the
-updated pin. [Release notes](https://github.com/phuong-tran/coakka-publish/blob/main/coakka-http-runtime/docs/release-2.3.1.md)
+Update the exact SwiftPM version to `2.3.2` and run `swift package resolve`.
+Keep the `CoAkkaHttp` product and import. Rebuild the application and run
+its protocol smoke tests. [Swift changelog](https://github.com/phuong-tran/coakka-http-runtime-swift/blob/HEAD/CHANGELOG.md)
 
 ## Features and guides
 
@@ -356,7 +356,7 @@ client. [Feature and profile guide](https://github.com/phuong-tran/coakka-sample
 ### Call an upstream HTTP service
 
 Outbound requests use the same Core-owned HTTP client as the other language
-connectors. The outbound client in 2.3.1 calls **HTTP/1.1** upstreams,
+connectors. The outbound client calls **HTTP/1.1** upstreams,
 with plaintext, TLS or mTLS. This is independent of the inbound listener
 serving HTTP/1.1, HTTP/2 or HTTP/3. A logical target names a service; an
 endpoint describes where Core connects. Start with a local HTTP/1.1 peer so the result is repeatable.
