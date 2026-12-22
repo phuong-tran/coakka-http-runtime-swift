@@ -2,7 +2,7 @@
 #ifndef COAKKA_HTTP_MANAGED_HOST_H
 #define COAKKA_HTTP_MANAGED_HOST_H
 
-#include <coakka/http/host.h>
+#include "coakka/http/host.h"
 
 #if defined(_WIN32)
 #if defined(COAKKA_HTTP_MANAGED_BUILD)
@@ -137,12 +137,142 @@ COAKKA_MANAGED_API int32_t coakka_managed_create_configured(
     uint32_t authority_count, const coakka_managed_outbound_config *outbound,
     coakka_managed_host **out, uint32_t *failed_route);
 
+/* Private scalar projection for C#. The argument is borrowed only during
+ * creation. Zero requests Core defaults. A read returns accepted values. */
+typedef struct coakka_managed_limits {
+  uint32_t max_routes;
+  uint32_t max_total_segments;
+  uint32_t max_route_bytes;
+  uint64_t max_total_route_metadata_bytes;
+  uint32_t max_captures_per_route;
+  uint32_t activation_history_capacity;
+  uint32_t route_control_capacity;
+  uint32_t route_control_history_capacity;
+  uint32_t route_control_max_commands_per_turn;
+  uint32_t deadline_tick_ms;
+  uint32_t connection_timeout_batch_size;
+  uint32_t request_notification_profile;
+  uint32_t terminal_notification_profile;
+  uint64_t event_loop_cpu_mask;
+  uint32_t max_connections;
+  uint32_t max_active_requests;
+  uint32_t request_queue_capacity;
+  uint32_t completion_queue_capacity;
+  uint32_t completion_batch_size;
+  uint32_t terminal_queue_capacity;
+  uint32_t max_header_count;
+  uint32_t max_header_bytes;
+  uint32_t request_stream_chunk_slots;
+  uint32_t request_stream_max_retained_items;
+  uint32_t response_stream_chunk_slots;
+  uint32_t response_stream_max_retained_items;
+  uint64_t max_request_body_bytes;
+  uint64_t max_response_body_bytes;
+  uint64_t keep_alive_timeout_ms;
+  uint64_t header_timeout_ms;
+  uint64_t body_timeout_ms;
+  uint64_t handler_timeout_ms;
+  uint64_t idle_timeout_ms;
+  uint64_t drain_timeout_ms;
+  uint64_t stop_timeout_ms;
+  uint64_t response_write_timeout_ms;
+  uint64_t request_stream_max_chunk_bytes;
+  uint64_t request_stream_max_trailer_bytes;
+  uint64_t request_stream_max_retained_bytes;
+  uint64_t request_stream_max_total_retained_bytes;
+  uint64_t response_stream_max_chunk_bytes;
+  uint64_t response_stream_max_trailer_bytes;
+  uint64_t response_stream_max_retained_bytes;
+  uint64_t response_stream_max_total_retained_bytes;
+} coakka_managed_limits;
+
+/* All pointers, including the parallel metadata array, are borrowed only
+ * until create returns. Shared listener and route layouts remain unchanged. */
+typedef struct coakka_managed_options {
+  uint32_t max_total_static_assets, event_capacity, max_events_per_read;
+  uint8_t use_io_uring, reserve_websocket, omit_buffered_success_events;
+  uint8_t signal_reserved, fixed_latency_buckets;
+  const coakka_http_host_compression_t *compression;
+  const coakka_http_host_inspection_options_t *inspection;
+  const coakka_http_execution_options_t *execution;
+  const coakka_http_host_route_api_metadata_t *const *metadata;
+} coakka_managed_options;
+
+COAKKA_MANAGED_API int32_t coakka_managed_create_with_options(
+    const coakka_managed_listener *listener, const coakka_managed_route *routes,
+    uint32_t count, const coakka_managed_static_mount *mounts,
+    uint32_t mount_count, const coakka_managed_file_authority *authorities,
+    uint32_t authority_count, const coakka_managed_outbound_config *outbound,
+    const coakka_managed_limits *limits, const coakka_managed_options *options,
+    coakka_managed_host **out, uint32_t *failed_route);
+COAKKA_MANAGED_API int32_t
+coakka_managed_runtime_inspect(coakka_http_host_runtime_info_t *out);
+COAKKA_MANAGED_API int32_t coakka_managed_service_info(
+    coakka_managed_host *host, coakka_http_host_service_info_t *out);
+COAKKA_MANAGED_API int32_t coakka_managed_service_health(
+    coakka_managed_host *host, coakka_http_host_health_t *out);
+COAKKA_MANAGED_API int32_t
+coakka_managed_probe_liveness(coakka_managed_host *host, uint64_t timeout_ms,
+                              coakka_http_host_health_t *out);
+COAKKA_MANAGED_API int32_t coakka_managed_monitor_config(
+    coakka_managed_host *host, coakka_http_host_monitor_config_t *out);
+COAKKA_MANAGED_API int32_t coakka_managed_monitor_details(
+    coakka_managed_host *host, coakka_http_host_monitor_snapshot_t *out);
+COAKKA_MANAGED_API int32_t coakka_managed_plan_service(
+    uint64_t required, uint64_t adapter, coakka_http_host_service_plan_t *out);
+COAKKA_MANAGED_API int32_t
+coakka_managed_cpu_enter(uint32_t policy, coakka_http_host_cpu_scope_t **scope,
+                         coakka_http_host_issue_t *issue);
+COAKKA_MANAGED_API int32_t coakka_managed_cpu_leave(
+    coakka_http_host_cpu_scope_t **scope, coakka_http_host_issue_t *issue);
+COAKKA_MANAGED_API int32_t
+coakka_managed_cpu_info(const coakka_http_host_cpu_scope_t *scope,
+                        coakka_http_host_cpu_info_t *out);
+COAKKA_MANAGED_API uint8_t
+coakka_managed_monitor_enabled(coakka_managed_host *host);
+COAKKA_MANAGED_API int32_t
+coakka_managed_monitor_interrupt(coakka_managed_host *host);
+COAKKA_MANAGED_API int32_t
+coakka_managed_interrupt_requests(coakka_managed_host *host);
+COAKKA_MANAGED_API int32_t
+coakka_managed_monitor_wait(coakka_managed_host *host, uint64_t timeout_ms);
+COAKKA_MANAGED_API int32_t
+coakka_managed_monitor_apply(coakka_managed_host *host, uint64_t expected,
+                             const coakka_http_host_monitor_policy_t *policy,
+                             coakka_http_host_monitor_apply_outcome_t *out);
+COAKKA_MANAGED_API int32_t coakka_managed_monitor_read(
+    coakka_managed_host *host, uint64_t after, uint32_t maximum,
+    coakka_http_host_monitor_event_t *events, uint32_t capacity,
+    coakka_http_host_monitor_page_t *page);
+COAKKA_MANAGED_API int32_t coakka_managed_fail(
+    coakka_managed_host *host, coakka_http_host_exchange_t exchange,
+    uint32_t reason, coakka_http_host_bytes_t detail);
+COAKKA_MANAGED_API int32_t coakka_managed_route_snapshot(
+    coakka_managed_host *host, coakka_http_host_route_state_t *routes,
+    uint32_t capacity, coakka_http_host_route_identity_t *identity);
+COAKKA_MANAGED_API int32_t coakka_managed_publish_routes(
+    coakka_managed_host *host, uint64_t activation, uint64_t generation,
+    uint64_t metadata_generation, uint64_t sequence,
+    const coakka_managed_route *routes, uint32_t count,
+    const coakka_http_host_route_api_metadata_t *const *metadata,
+    coakka_http_host_publication_outcome_t *out);
+
+COAKKA_MANAGED_API int32_t coakka_managed_create_with_limits(
+    const coakka_managed_listener *listener, const coakka_managed_route *routes,
+    uint32_t count, const coakka_managed_static_mount *mounts,
+    uint32_t mount_count, const coakka_managed_file_authority *authorities,
+    uint32_t authority_count, const coakka_managed_outbound_config *outbound,
+    const coakka_managed_limits *limits, coakka_managed_host **out,
+    uint32_t *failed_route);
+COAKKA_MANAGED_API int32_t coakka_managed_read_limits(
+    const coakka_managed_host *host, coakka_managed_limits *out);
+
 COAKKA_MANAGED_API void coakka_managed_outbound_endpoint_init(
     coakka_http_host_outbound_endpoint_t *endpoint);
-COAKKA_MANAGED_API void coakka_managed_outbound_target_init(
-    coakka_http_host_outbound_target_t *target);
-COAKKA_MANAGED_API void coakka_managed_outbound_trust_init(
-    coakka_http_host_outbound_trust_t *trust);
+COAKKA_MANAGED_API void
+coakka_managed_outbound_target_init(coakka_http_host_outbound_target_t *target);
+COAKKA_MANAGED_API void
+coakka_managed_outbound_trust_init(coakka_http_host_outbound_trust_t *trust);
 COAKKA_MANAGED_API void coakka_managed_outbound_identity_init(
     coakka_http_host_outbound_identity_t *identity);
 COAKKA_MANAGED_API int32_t coakka_managed_submit_outbound(
@@ -155,12 +285,16 @@ COAKKA_MANAGED_API int32_t coakka_managed_cancel_outbound(
     coakka_managed_host *host, coakka_http_host_outbound_call_t call);
 /* Interrupt is permanent for this run. The close owner uses it to join the
  * sole reader before destroy. A taken result borrows spans until release. */
-COAKKA_MANAGED_API int32_t coakka_managed_interrupt_outbound(coakka_managed_host *host);
-COAKKA_MANAGED_API int32_t coakka_managed_take_outbound(
-    coakka_managed_host *host, uint64_t timeout_ms, coakka_managed_outbound_result *out);
-COAKKA_MANAGED_API uint8_t coakka_managed_outbound_header(
-    const coakka_managed_host *host, uint32_t index, coakka_http_host_header_t *out);
-COAKKA_MANAGED_API int32_t coakka_managed_release_outbound(coakka_managed_host *host);
+COAKKA_MANAGED_API int32_t
+coakka_managed_interrupt_outbound(coakka_managed_host *host);
+COAKKA_MANAGED_API int32_t
+coakka_managed_take_outbound(coakka_managed_host *host, uint64_t timeout_ms,
+                             coakka_managed_outbound_result *out);
+COAKKA_MANAGED_API uint8_t
+coakka_managed_outbound_header(const coakka_managed_host *host, uint32_t index,
+                               coakka_http_host_header_t *out);
+COAKKA_MANAGED_API int32_t
+coakka_managed_release_outbound(coakka_managed_host *host);
 
 COAKKA_MANAGED_API int32_t coakka_managed_start_with_issue(
     coakka_managed_host *host, coakka_http_host_issue_t *issue);
@@ -265,6 +399,8 @@ COAKKA_MANAGED_API int32_t coakka_managed_create_v1(
     coakka_managed_host **out);
 #endif
 /* One Core snapshot; outputs are written only on success. */
+COAKKA_MANAGED_API int32_t coakka_managed_listener_v1_info(
+    const coakka_managed_host *host, coakka_http_host_multi_listener_info_v1_t *out);
 COAKKA_MANAGED_API int32_t coakka_managed_listener_v1_state(
     coakka_managed_host *host, uint16_t *port, uint32_t *admitting_protocols);
 #ifndef COAKKA_MANAGED_BUFFERED_ONLY

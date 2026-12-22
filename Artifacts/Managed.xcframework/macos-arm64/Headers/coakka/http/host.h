@@ -3,8 +3,8 @@
 
 #include <stddef.h>
 #include <stdint.h>
-#include <coakka/http/execution.h>
-#include <coakka/http/request_control.h>
+#include "execution.h"
+#include "request_control.h"
 
 #define COAKKA_HTTP_HOST_ABI_VERSION UINT32_C(10)
 #define COAKKA_HTTP_HOST_ISSUE_DETAIL_CAPACITY UINT32_C(192)

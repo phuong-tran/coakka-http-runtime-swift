@@ -59,10 +59,11 @@ public struct HttpRoute: Sendable {
     public let bodyPolicy: BufferedBodyPolicy?
     public let bodyMode: RequestBodyMode
     public let webSocket: Bool
+    public let metadata: RouteAPIMetadata?
 
     public init(routeID: UInt64, bindingID: UInt64, method: String, pattern: String,
                 bodyPolicy: BufferedBodyPolicy? = nil, bodyMode: RequestBodyMode = .buffered,
-                webSocket: Bool = false) {
+                webSocket: Bool = false, metadata: RouteAPIMetadata? = nil) {
         self.routeID = routeID
         self.bindingID = bindingID
         self.method = method
@@ -70,6 +71,7 @@ public struct HttpRoute: Sendable {
         self.bodyPolicy = bodyPolicy
         self.bodyMode = bodyMode
         self.webSocket = webSocket
+        self.metadata = metadata
     }
 }
 
@@ -114,12 +116,28 @@ public struct MonitorCategories: OptionSet, Sendable {
     public static let lifecycle = Self(rawValue: 1)
     public static let exchange = Self(rawValue: 2)
     public static let control = Self(rawValue: 4)
+    public static let latency = Self(rawValue: 8)
 }
 
-/// Requests aggregate collection. Core validates the selected categories.
+/// Reserve event storage at creation. Core validates category and policy changes.
 public struct MonitorOptions: Sendable {
     public let categories: MonitorCategories
-    public init(categories: MonitorCategories) { self.categories = categories }
+    public let collection: MonitorCollection
+    public let eventCapacity: UInt32
+    public let maxEventsPerRead: UInt32
+    public let reserveSignal: Bool
+    public let fixedLatencyBuckets: Bool
+
+    public init(categories: MonitorCategories, collection: MonitorCollection = .aggregates,
+                eventCapacity: UInt32 = 0, maxEventsPerRead: UInt32 = 0,
+                reserveSignal: Bool = false, fixedLatencyBuckets: Bool = false) {
+        self.categories = categories
+        self.collection = collection
+        self.eventCapacity = eventCapacity
+        self.maxEventsPerRead = maxEventsPerRead
+        self.reserveSignal = reserveSignal
+        self.fixedLatencyBuckets = fixedLatencyBuckets
+    }
 }
 
 public struct MonitorSnapshot: Sendable {
@@ -248,11 +266,39 @@ public struct ServiceError: Error {
 
 /// Owns synchronously borrowed strings for one call. The byte budget bounds connector allocations.
 final class NativeArguments {
-    private var pointers: [UnsafeMutablePointer<UInt8>] = []
+    private var pointers: [UnsafeMutableRawPointer] = []
     private var remaining = 16 * 1024 * 1024
 
     deinit {
         for pointer in pointers { free(pointer) }
+    }
+
+    // Only trivial C descriptors and pointers are stored here. The caller holds
+    // this arena until the synchronous Core call returns, including error paths.
+    func keep<T>(_ value: T) throws -> UnsafePointer<T> {
+        let address: UnsafeMutablePointer<T> = try allocate(count: 1)
+        address.initialize(to: value)
+        return UnsafePointer(address)
+    }
+
+    func map<Input, Output>(_ values: [Input], _ project: (Input) throws -> Output) throws
+        -> UnsafePointer<Output>? {
+        guard !values.isEmpty else { return nil }
+        let buffer: UnsafeMutablePointer<Output> = try allocate(count: values.count)
+        for (index, item) in values.enumerated() {
+            buffer.advanced(by: index).initialize(to: try project(item))
+        }
+        return UnsafePointer(buffer)
+    }
+
+    private func allocate<T>(count: Int) throws -> UnsafeMutablePointer<T> {
+        let stride = MemoryLayout<T>.stride
+        guard count <= remaining / stride else { throw CoreStatus.capacityExhausted }
+        let size = stride * count
+        guard let memory = malloc(size) else { throw CoreStatus.outOfMemory }
+        remaining -= size
+        pointers.append(memory)
+        return memory.bindMemory(to: T.self, capacity: count)
     }
 
     func add(_ text: String?, headerValue: Bool = false) throws -> coakka_http_host_bytes_t {
@@ -265,7 +311,7 @@ final class NativeArguments {
         }
         guard let memory = malloc(capacity) else { throw CoreStatus.outOfMemory }
         let buffer = memory.bindMemory(to: UInt8.self, capacity: capacity)
-        pointers.append(buffer)
+        pointers.append(memory)
         if headerValue {
             for (index, scalar) in text.unicodeScalars.enumerated() {
                 buffer.advanced(by: index).initialize(to: UInt8(scalar.value))

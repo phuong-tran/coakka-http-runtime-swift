@@ -1,5 +1,17 @@
 # CoAkka HTTP Runtime for Swift changelog
 
+## 2.5.1
+
+First Swift revision on Core 2.5, with SDK 2.5.0 and C ABI 10.
+Swift 6.0 remains the minimum.
+
+- Configure limits, gzip and inspection at startup and read effective
+  settings from the service. Inspect runtime support before startup.
+- Probe service health, update monitor policy and read bounded event pages.
+- Publish routes with API metadata and inspect retirement receipts.
+- Interrupt pending readers and wait for them to finish on close.
+- Core resumes reading reusable HTTP/1.1 connections after streamed uploads.
+
 ## 2.3.2
 
 Second Swift connector revision on Core generation **2.3**, using native SDK
