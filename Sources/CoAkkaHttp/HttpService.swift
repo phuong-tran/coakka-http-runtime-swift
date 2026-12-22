@@ -104,18 +104,20 @@ public struct RequestEvent: Sendable {
     public let trailers: [HttpField]
 }
 
-/// A serialized service with one request event reader.
-// Mutable owner state is protected by lock. The outbound reader joins
-// the close owner through its separate guard before destruction.
+/// A service with one reader for each request, monitor and outbound lane.
+// The service lock admits readers. Each reader retires without taking it again.
 public final class HttpService: @unchecked Sendable {
     let lock = NSLock()
+    private let requestReader = NSLock()
+    let monitorReader = NSLock()
     let outboundReader = NSLock()
     let exchangeOwner = ExchangeOwner()
     private var owner: OpaquePointer?
 
     public init(listener: HttpListener, routes: [HttpRoute], staticMounts: [StaticMount] = [],
                 fileAuthorities: [FileAuthority] = [], monitor: MonitorOptions? = nil,
-                outbound: OutboundOptions? = nil) throws {
+                outbound: OutboundOptions? = nil, limits: HttpLimits? = nil,
+                options: ServiceOptions? = nil) throws {
         guard routes.count <= 1024, staticMounts.count <= 32, fileAuthorities.count <= 32 else {
             throw CoreStatus.capacityExhausted
         }
@@ -143,27 +145,12 @@ public final class HttpService: @unchecked Sendable {
             input.trust_roots = try arguments.add(tls.clientTrustRootsFile)
         }
         if let monitor {
-            input.monitor_collection = 1 // ABI 10 aggregate collection.
+            input.monitor_collection = monitor.collection.rawValue
             input.monitor_categories = monitor.categories.rawValue
         }
-        let definitions = try routes.map { route in
-            var item = coakka_managed_route()
-            item.route_id = route.routeID
-            item.binding_id = route.bindingID
-            item.method = try arguments.add(route.method)
-            item.pattern = try arguments.add(route.pattern)
-            item.stream_request = route.bodyMode == .streaming ? 1 : 0
-            item.websocket = route.webSocket ? 1 : 0
-            if let body = route.bodyPolicy {
-                item.body_policy = 1
-                item.max_body_bytes = body.maxBodyBytes
-                item.accept_absent = body.acceptAbsent ? 1 : 0
-                item.accept_other = body.acceptOther ? 1 : 0
-                item.accept_form = body.acceptFormURLEncoded ? 1 : 0
-                item.accept_multipart = body.acceptMultipartFormData ? 1 : 0
-            }
-            return item
-        }
+        let definitions = try arguments.projectRoutes(routes)
+        let limitsPointer = try limits.map { try arguments.keep($0.native) }
+        var configuration = try arguments.options(options, monitor: monitor, routes: routes)
         let mounts = try staticMounts.map { mount in
             try coakka_managed_static_mount(
                 url_prefix: arguments.add(mount.urlPrefix), root: arguments.add(mount.root),
@@ -183,10 +170,11 @@ public final class HttpService: @unchecked Sendable {
                 try mounts.withUnsafeBufferPointer { mounts in
                     try authorities.withUnsafeBufferPointer { authorities in
                         try Self.withOutboundConfig(outbound, arguments: arguments) { config in
-                            coakka_managed_create_configured(
+                            coakka_managed_create_with_options(
                                 &input, routes.baseAddress, UInt32(routes.count),
                                 mounts.baseAddress, UInt32(mounts.count),
-                                authorities.baseAddress, UInt32(authorities.count), config, &owner, &failed)
+                                authorities.baseAddress, UInt32(authorities.count), config,
+                                limitsPointer, &configuration, &owner, &failed)
                         }
                     }
                 }
@@ -253,16 +241,20 @@ public final class HttpService: @unchecked Sendable {
         try lock.withLock {
             var issue = coakka_http_host_issue_t()
             let status = try coakka_managed_start_with_issue(handle(), &issue)
-            guard status != CoreStatus.ok.rawValue else { return }
-            let detail = withUnsafeBytes(of: issue.detail) {
-                String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
-            }
-            throw ServiceError(status: CoreStatus(rawValue: status), startupIssue: StartupIssue(
-                status: CoreStatus(rawValue: issue.status), reason: StartupIssueReason(rawValue: issue.reason),
-                systemCode: issue.system_code,
-                itemIndex: issue.item_index == UInt32.max ? nil : issue.item_index,
-                actual: issue.actual, limit: issue.limit, detail: detail))
+            try Self.checkStartup(status, issue: issue)
         }
+    }
+
+    static func checkStartup(_ status: Int32, issue: coakka_http_host_issue_t) throws {
+        guard status != CoreStatus.ok.rawValue else { return }
+        let detail = withUnsafeBytes(of: issue.detail) {
+            String(decoding: $0.prefix(while: { $0 != 0 }), as: UTF8.self)
+        }
+        throw ServiceError(status: CoreStatus(rawValue: status), startupIssue: StartupIssue(
+            status: CoreStatus(rawValue: issue.status), reason: StartupIssueReason(rawValue: issue.reason),
+            systemCode: issue.system_code,
+            itemIndex: issue.item_index == UInt32.max ? nil : issue.item_index,
+            actual: issue.actual, limit: issue.limit, detail: detail))
     }
 
     public var port: UInt16 {
@@ -276,23 +268,22 @@ public final class HttpService: @unchecked Sendable {
     }
 
     public func take(timeoutMilliseconds: UInt64) throws -> RequestEvent? {
-        try lock.withLock {
-            let handle = try handle()
-            var event = coakka_managed_event()
-            let status = coakka_managed_take(handle, timeoutMilliseconds, &event)
-            if status == CoreStatus.timeout.rawValue { return nil }
-            try Self.check(status)
+        let handle = try acquireReader(requestReader)
+        defer { requestReader.unlock() }
+        var event = coakka_managed_event()
+        let status = coakka_managed_take(handle, timeoutMilliseconds, &event)
+        if status == CoreStatus.timeout.rawValue { return nil }
+        try Self.check(status)
 
-            let request: RequestEvent
-            do {
-                request = try project(event, handle: handle)
-            } catch {
-                try Self.check(coakka_managed_release(handle))
-                throw error
-            }
+        let request: RequestEvent
+        do {
+            request = try project(event, handle: handle)
+        } catch {
             try Self.check(coakka_managed_release(handle))
-            return request
+            throw error
         }
+        try Self.check(coakka_managed_release(handle))
+        return request
     }
 
     private func project(_ event: coakka_managed_event, handle: OpaquePointer) throws -> RequestEvent {
@@ -339,8 +330,22 @@ public final class HttpService: @unchecked Sendable {
         }
     }
 
+    /// Submits a present body, including when the array is empty.
+    /// Use `respondWithoutBody` when the response must omit the body.
     public func respond(to exchange: Exchange, status: UInt32, body: [UInt8],
                         headers: [HttpField] = []) throws -> CoreStatus {
+        try respondBuffered(to: exchange, status: status, body: body, headers: headers)
+    }
+
+    /// Submits a response with no body, for example a 204 or conditional 304.
+    /// Core validates the status and headers and returns the submission result.
+    public func respondWithoutBody(to exchange: Exchange, status: UInt32,
+                                   headers: [HttpField] = []) throws -> CoreStatus {
+        try respondBuffered(to: exchange, status: status, body: nil, headers: headers)
+    }
+
+    private func respondBuffered(to exchange: Exchange, status: UInt32, body: [UInt8]?,
+                                 headers: [HttpField]) throws -> CoreStatus {
         try lock.withLock {
             let handle = try handle()
             guard exchange.owner === exchangeOwner else { return .invalidArgument }
@@ -349,11 +354,19 @@ public final class HttpService: @unchecked Sendable {
             let fields = try Self.projectFields(headers, arguments: arguments)
             return withExtendedLifetime(arguments) {
                 fields.withUnsafeBufferPointer { projected in
-                    body.withUnsafeBufferPointer { bytes in
+                    func submit(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> CoreStatus {
                         CoreStatus(rawValue: coakka_managed_respond_buffered(
-                            handle, exchange.native, status, bytes.baseAddress, bytes.count,
+                            handle, exchange.native, status, bytes, count,
                             projected.baseAddress, UInt32(projected.count)))
                     }
+
+                    guard let body else { return submit(nil, 0) }
+                    // Core uses the pointer to distinguish presence at length zero.
+                    // Supply a stable address only through the synchronous call.
+                    if body.isEmpty {
+                        return withUnsafePointer(to: UInt8(0)) { submit($0, 0) }
+                    }
+                    return body.withUnsafeBufferPointer { submit($0.baseAddress, $0.count) }
                 }
             }
         }
@@ -497,14 +510,31 @@ public final class HttpService: @unchecked Sendable {
     public func close() throws {
         try lock.withLock {
             guard let owner else { return }
-            // The reader can release its lease and unlock without taking lock.
-            if !outboundReader.try() {
-                _ = coakka_managed_interrupt_outbound(owner)
-                outboundReader.lock()
-            }
-            defer { outboundReader.unlock() }
+            try joinReader(requestReader, owner, coakka_managed_interrupt_requests)
+            try joinReader(monitorReader, owner, coakka_managed_monitor_interrupt)
+            try joinReader(outboundReader, owner, coakka_managed_interrupt_outbound)
             try Self.check(coakka_managed_close(&self.owner))
         }
+    }
+
+    func acquireReader(_ reader: NSLock) throws -> OpaquePointer {
+        try lock.withLock {
+            let current = try handle()
+            guard reader.try() else { throw ReaderError.readerAlreadyActive }
+            return current
+        }
+    }
+
+    // Called under the service lock. On interrupt failure keep the handle
+    // live for a later close. A reader may still own borrowed event bytes.
+    private func joinReader(_ reader: NSLock, _ current: OpaquePointer,
+                            _ interrupt: (OpaquePointer?) -> Int32) throws {
+        if !reader.try() {
+            let status = interrupt(current)
+            if status != CoreStatus.closed.rawValue { try Self.check(status) }
+            reader.lock()
+        }
+        reader.unlock()
     }
 
     func handle() throws -> OpaquePointer {
